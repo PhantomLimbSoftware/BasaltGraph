@@ -2,6 +2,8 @@
 
 Live inference topology and statistical graphing for local [Basalt](https://basaltllm.com) LLM servers.
 
+![BasaltGraph dashboard](screenshot.png)
+
 A single-page dashboard that polls a running Basalt server and renders its live inference topology: per-slot state, prefill/decode throughput (tok/s), KV context usage, VRAM, MoE expert cache, speculative-decoding accept rates, pipeline gaps and cache reuse — with a topology view of how requests flow through the server.
 
 ## How it works
