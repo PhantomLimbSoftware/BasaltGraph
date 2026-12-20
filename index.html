@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BASALT GRAPH — live inference topology</title>
+<style>
+  :root{
+    --bg:#0a0b10; --panel:#12141c; --panel2:#181b26; --edge:#232636;
+    --ink:#e8ecf3; --dim:#8a91a3; --honey:#f2b134; --hot:#ff7a3d;
+    --ok:#5ad469; --you:#3fa7ff; --kv:#b06aff; --cpu:#ff8a4d; --ram:#4dd7d7;
+    --pillbg:#181b26; --pillink:#8a91a3;
+  }
+  [data-theme="light"]{
+    --bg:#f7f7f4; --panel:#ffffff; --panel2:#efefe9; --edge:#d8d8d0;
+    --ink:#22242c; --dim:#565b68; --honey:#c98a10; --hot:#e05a20;
+    --ok:#2e9e44; --you:#2277cc; --kv:#8a4fd0; --cpu:#d96a2e; --ram:#2a9d9d;
+    --pillbg:#ffffff; --pillink:#6a6f7d;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:ui-monospace,'Cascadia Mono','JetBrains Mono',Menlo,Consolas,monospace;
+    font-size:13px; overflow:hidden;
+    display:flex; flex-direction:column;
+  }
+  header{
+    display:flex; align-items:baseline; gap:14px;
+    padding:8px 16px 6px; border-bottom:1px solid var(--edge);
+    background:linear-gradient(180deg,var(--panel2),var(--panel));
+    flex:0 0 auto;
+  }
+  header h1{font-size:16px; letter-spacing:3px; color:var(--honey);
+    text-shadow:0 0 12px rgba(242,177,52,.35);}
+  header .sub{color:var(--dim); font-size:11px;}
+  header .spacer{flex:1;}
+  #badge{padding:2px 10px; border-radius:10px; font-size:11px; letter-spacing:1px;
+    border:1px solid var(--edge); background:var(--panel); color:var(--dim);
+    max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  #badge.decode{color:#0a0b10;background:var(--honey);border-color:var(--honey);}
+  #badge.prefill{color:#0a0b10;background:var(--ok);border-color:var(--ok);}
+  #offline{display:none; position:fixed; top:0; left:0; right:0; z-index:9;
+    background:#5a1f16; color:#ffd9d0; text-align:center; padding:4px;
+    font-size:12px; letter-spacing:1px;}
+  /* ---------- toolbar ---------- */
+  #toolbar{
+    flex:0 0 auto; display:flex; align-items:center; gap:6px;
+    padding:6px 16px; border-bottom:1px solid var(--edge);
+    background:var(--panel);
+  }
+  .pill{
+    font:inherit; font-size:10px; letter-spacing:1.5px; cursor:pointer;
+    padding:3px 12px; border-radius:12px; border:1px solid var(--edge);
+    background:var(--pillbg); color:var(--pillink);
+  }
+  .pill.on{background:var(--you); border-color:var(--you); color:#fff;}
+  #legend{margin-left:auto; font-size:10px; color:var(--dim); letter-spacing:.5px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  /* ---------- main grid: graph top-left, spectrum+strips top-right, waterfall full width ---------- */
+  #main{
+    flex:1 1 auto; display:grid; min-height:0;
+    grid-template-columns:55fr 45fr; grid-template-rows:1fr auto;
+    gap:1px; background:var(--edge);
+  }
+  #graphpanel{position:relative; background:var(--bg); min-height:0; min-width:0;}
+  #graphcv{position:absolute; inset:0; width:100%; height:100%;}
+  #graphcap{position:absolute; top:6px; left:10px; font-size:9px; letter-spacing:2px;
+    color:var(--dim); pointer-events:none;}
+  #zoomctl{position:absolute; right:12px; bottom:12px; display:flex; flex-direction:column; gap:6px; z-index:3;}
+  #zoomctl button{
+    width:28px; height:28px; border-radius:50%; border:1px solid var(--edge);
+    background:var(--ok); color:#fff; font:inherit; font-size:14px; cursor:pointer;
+    box-shadow:0 1px 4px rgba(0,0,0,.35);
+  }
+  #specstrip{position:absolute; left:10px; right:64px; bottom:8px; z-index:3;
+    display:flex; align-items:center; gap:8px; height:24px; padding:0 8px;
+    background:var(--panel); border:1px solid var(--edge); border-radius:5px;}
+  .ss-label{font-size:9px; letter-spacing:1.5px; color:var(--dim); flex:0 0 auto;}
+  .ss-cells{flex:1 1 auto; display:flex; gap:2px; height:12px; overflow:hidden;}
+  .ss-cells i{flex:0 0 5px; border-radius:1px; background:#14161f;}
+  [data-theme="light"] .ss-cells i{background:#e4e4dc;}
+  .ss-count{flex:0 0 auto; font-size:10px; color:var(--dim); white-space:nowrap;}
+  #rightcol{display:flex; flex-direction:column; background:var(--bg); min-height:0; min-width:0; overflow-y:auto;}
+  #specwrap{flex:1 1 auto; position:relative; min-height:64px; padding:8px 16px 0;}
+  #spectrum{position:absolute; inset:8px 16px 18px; width:calc(100% - 32px); height:calc(100% - 26px);}
+  #speclabels{position:absolute; left:16px; right:16px; bottom:2px;
+    display:flex; justify-content:space-between; color:var(--dim); font-size:10px;}
+  #strips{flex:0 0 auto; display:flex; flex-direction:column; gap:5px; padding:8px 16px 8px;}
+  .strip{display:flex; align-items:center; gap:10px;
+    background:var(--panel); border:1px solid var(--edge); border-radius:5px; padding:5px 10px;}
+  .st-label{width:56px; font-size:10px; letter-spacing:2px; color:var(--dim); flex:0 0 auto;}
+  .st-leds{flex:1 1 auto; display:flex; gap:2px; height:14px;}
+  .st-leds i{flex:1 1 0; border-radius:1.5px; background:#14161f;}
+  [data-theme="light"] .st-leds i{background:#e4e4dc;}
+  .st-leds i.z1.on{background:var(--c); box-shadow:0 0 4px var(--c);}
+  .st-leds i.z2.on{background:color-mix(in srgb, var(--c) 65%, #fff); box-shadow:0 0 5px var(--c);}
+  .st-leds i.z3.on{background:#ff4d3d; box-shadow:0 0 6px #ff4d3d;}
+  .st-val{width:64px; text-align:right; font-size:13px; font-weight:700; flex:0 0 auto;}
+  .st-sub{width:150px; font-size:10px; color:var(--dim); flex:0 0 auto;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .st-lamp{width:9px; height:9px; border-radius:50%; background:#2a1215; border:1px solid #3a1a1e; flex:0 0 auto;}
+  .st-lamp.lit{background:#ff4d3d; box-shadow:0 0 8px #ff4d3d; border-color:#ff4d3d;}
+  #wffloat{grid-column:1 / -1; height:170px; position:relative; padding:0 16px; background:var(--bg);}
+  #waterfall{position:absolute; inset:0 16px; width:calc(100% - 32px); height:100%;}
+  /* ---------- stats ---------- */
+  #stats{flex:0 0 auto; display:grid; grid-template-columns:repeat(7,1fr);
+    gap:1px; background:var(--edge); border-top:1px solid var(--edge);}
+  body[data-stats="off"] #stats{display:none;}
+  .stat{background:var(--panel); padding:4px 10px; min-width:0;}
+  .s-k{font-size:9px; letter-spacing:1.5px; color:var(--dim);}
+  .s-v{font-size:12px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  @media (max-width:700px){
+    #stats{grid-template-columns:repeat(4,1fr);}
+    .st-sub{display:none;}
+    #legend{display:none;}
+    #main{grid-template-columns:1fr; grid-template-rows:minmax(220px,40vh) auto auto; overflow-y:auto;}
+  }
+</style>
+</head>
+<body data-stats="on" data-theme="dark">
+<div id="offline">BASALT OFFLINE — waiting for 127.0.0.1:11436 …</div>
+<header>
+  <h1>BASALT&nbsp;GRAPH</h1>
+  <span class="sub" id="subtitle">live inference topology</span>
+  <span class="spacer"></span>
+  <span class="sub" id="uptime"></span>
+  <span id="badge">—</span>
+</header>
+
+<div id="toolbar">
+  <button class="pill on" id="p-physics">PHYSICS</button>
+  <button class="pill" id="p-stabilize">STABILIZE</button>
+  <button class="pill on" id="p-labels">LABELS</button>
+  <button class="pill on" id="p-stats">STATS</button>
+  <button class="pill" id="p-light">LIGHT</button>
+  <span id="legend">ROUTER spokes = live expert-routing choices · drag nodes, wheel to zoom</span>
+</div>
+
+<div id="main">
+  <div id="graphpanel">
+    <canvas id="graphcv"></canvas>
+    <span id="graphcap">TOPOLOGY</span>
+    <div id="zoomctl">
+      <button id="z-in" title="zoom in">+</button>
+      <button id="z-out" title="zoom out">−</button>
+      <button id="z-fit" title="fit view">⌂</button>
+    </div>
+    <div id="specstrip">
+      <span class="ss-label">SPEC DECISIONS</span>
+      <div class="ss-cells" id="ss-cells"></div>
+      <span class="ss-count" id="ss-count">waiting…</span>
+    </div>
+  </div>
+  <div id="rightcol">
+    <div id="specwrap">
+      <canvas id="spectrum"></canvas>
+      <div id="speclabels">
+        <span>expert 0</span><span>MoE expert routing spectrum — 10,240 experts binned ×64</span><span>expert 10239</span>
+      </div>
+    </div>
+    <div id="strips">
+      <div class="strip" style="--c:var(--honey)">
+        <span class="st-label">TOK/S</span>
+        <div class="st-leds" id="leds-tok"></div>
+        <span class="st-val" id="stv-tok">0</span>
+        <span class="st-sub" id="subs-tok">decode throughput</span>
+        <span class="st-lamp" id="lamp-tok"></span>
+      </div>
+      <div class="strip" style="--c:var(--ok)">
+        <span class="st-label">GPU 0</span>
+        <div class="st-leds" id="leds-g0"></div>
+        <span class="st-val" id="stv-g0">0%</span>
+        <span class="st-sub" id="subs-g0">—</span>
+        <span class="st-lamp" id="lamp-g0"></span>
+      </div>
+      <div class="strip" style="--c:var(--you)">
+        <span class="st-label">GPU 1</span>
+        <div class="st-leds" id="leds-g1"></div>
+        <span class="st-val" id="stv-g1">0%</span>
+        <span class="st-sub" id="subs-g1">—</span>
+        <span class="st-lamp" id="lamp-g1"></span>
+      </div>
+      <div class="strip" style="--c:var(--kv)">
+        <span class="st-label">KV CTX</span>
+        <div class="st-leds" id="leds-kv"></div>
+        <span class="st-val" id="stv-kv">0%</span>
+        <span class="st-sub" id="subs-kv">—</span>
+        <span class="st-lamp" id="lamp-kv"></span>
+      </div>
+    </div>
+  </div>
+  <div id="wffloat">
+    <canvas id="waterfall"></canvas>
+  </div>
+</div>
+
+<div id="stats">
+  <div class="stat"><div class="s-k">SLOTS</div><div class="s-v" id="st-slots">—</div></div>
+  <div class="stat"><div class="s-k">REQUESTS</div><div class="s-v" id="st-req">—</div></div>
+  <div class="stat"><div class="s-k">CACHE REUSE</div><div class="s-v" id="st-reuse">—</div></div>
+  <div class="stat"><div class="s-k">LAST DECODE</div><div class="s-v" id="st-dec">—</div></div>
+  <div class="stat"><div class="s-k">LAST TTFT</div><div class="s-v" id="st-ttft">—</div></div>
+  <div class="stat"><div class="s-k">SPEC ACCEPT</div><div class="s-v" id="st-spec">—</div></div>
+  <div class="stat"><div class="s-k">BEST DECODE</div><div class="s-v" id="st-best">—</div></div>
+  <div class="stat"><div class="s-k">BEST PREFILL</div><div class="s-v" id="st-pref">—</div></div>
+  <div class="stat"><div class="s-k">VRAM FREE</div><div class="s-v" id="st-vram">—</div></div>
+  <div class="stat"><div class="s-k">EXPERT CACHE</div><div class="s-v" id="st-ecache">—</div></div>
+  <div class="stat"><div class="s-k">PIPELINE GAP MAX</div><div class="s-v" id="st-gap">—</div></div>
+  <div class="stat"><div class="s-k">DECODE BUSY</div><div class="s-v" id="st-busy">—</div></div>
+  <div class="stat"><div class="s-k">CPU</div><div class="s-v" id="st-cpu">—</div></div>
+  <div class="stat"><div class="s-k">RAM</div><div class="s-v" id="st-ram">—</div></div>
+</div>
+
+<script>
+'use strict';
+// ============================================================
+// BASALT GRAPH — combined mission control
+//   top-left:    force-directed topology graph (GPU/KV/cache/
+//                slots/conversations + 64-bin expert ring orbit)
+//   top-right:   MoE expert spectrum + LED strips
+//   bottom:      rolling waterfall (tok/s, GPU util, phase)
+//   footer:      stats tiles
+//   physics: hand-rolled repulsion+springs (single-file rule)
+// Data: same-origin /metrics at 4 Hz.
+// ============================================================
+const $=id=>document.getElementById(id);
+const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
+const g=(o,...p)=>{let v=o;for(const k of p){if(v==null)return undefined;v=v[k];}return v;};
+const body=document.body;
+
+let M=null, S=null, offline=false, lastFetch=0;
+
+// ---------- fetch ----------
+const SAMPLES=240;
+const ring=[];
+async function poll(){
+  let ok=false;
+  try{
+    const r=await fetch('/metrics',{cache:'no-store'});
+    if(r.ok){ M=await r.json(); offline=false; ok=true; }
+  }catch(e){}
+  try{
+    const rs=await fetch('/slots',{cache:'no-store'});
+    if(rs.ok){ const j=await rs.json(); if(Array.isArray(j)) S=j; else if(Array.isArray(j&&j.slots)) S=j.slots; }
+  }catch(e){}
+  if(!ok) offline=true;
+  lastFetch=performance.now();
+  if(ok){
+    ring.push({
+      tok: g(M,'live','tok_s')||0,
+      g0:  g(M,'hardware','gpus',0,'util')||0,
+      g1:  g(M,'hardware','gpus',1,'util')||0,
+      state: g(M,'live','state')||'idle',
+      phase: g(M,'live','phase')||'',
+    });
+    while(ring.length>SAMPLES) ring.shift();
+    syncConvNodes();
+    noteSpecDecisions();
+  }
+}
+setInterval(poll,250); poll();
+
+// ---------- spec-decode decision cells ----------
+const seenReq=new Set();
+const specCells=[];      // {id,o,a,len} per finished request
+const SPEC_MAX=48;
+function noteSpecDecisions(){
+  const reqs=g(M,'requests')||[];
+  let added=false;
+  for(const rq of reqs){
+    if(!rq||rq.id==null||seenReq.has(rq.id)) continue;
+    seenReq.add(rq.id); added=true;
+    if((rq.drafts_offered||0)>0){
+      specCells.push({id:rq.id,o:rq.drafts_offered,a:rq.drafts_accepted||0,len:rq.draft_len});
+      while(specCells.length>SPEC_MAX) specCells.shift();
+    }
+  }
+  if(seenReq.size>400){ const keep=[...seenReq].slice(-200); seenReq.clear(); for(const k of keep) seenReq.add(k); }
+  if(added) renderSpec();
+}
+function renderSpec(){
+  const host=$('ss-cells');
+  host.textContent='';
+  let to=0, ta=0;
+  for(const c of specCells){
+    to+=c.o; ta+=c.a;
+    const el=document.createElement('i');
+    const r=c.o?c.a/c.o:0;
+    el.style.background=r>=0.55?'var(--ok)':(r>=0.3?'var(--honey)':(r>0?'var(--hot)':'#3a1a1e'));
+    el.title=c.id+' · '+c.o+' offered → '+c.a+' accepted'+(c.len?' · avg len '+Number(c.len).toFixed(2):'');
+    host.appendChild(el);
+  }
+  const lastC=specCells[specCells.length-1];
+  $('ss-count').textContent=to?
+    (Math.round(100*ta/to)+'% · last '+((lastC&&lastC.o)?lastC.a+'/'+lastC.o:'—')):'waiting…';
+}
+
+// ---------- theme ----------
+function themeCols(){
+  const light=body.dataset.theme==='light';
+  return {
+    ink: light?'#22242c':'#e8ecf3',
+    dim: light?'#6a6f7d':'#8a91a3',
+    edge: light?'#c9c9c0':'#2c3040',
+    edgeFlow: light?'#e05a20':'#ff7a3d',
+    gpu0: light?'#2e9e44':'#5ad469',
+    gpu1: light?'#2277cc':'#3fa7ff',
+    kv: light?'#8a4fd0':'#b06aff',
+    ecache: light?'#d96a2e':'#ff8a4d',
+    slot: light?'#c98a10':'#f2b134',
+    conv: light?'#e05a20':'#ff7a3d',
+    moe: light?'#44464f':'#c9cede',
+    ringLo: light?[200,200,192]:[30,33,44],
+    ringHi: light?[224,90,32]:[255,122,61],
+    nodeStroke: light?'#ffffff':'#0a0b10',
+    low: light?'#b04a3a':'#e05548',
+  };
+}
+
+// ---------- graph model ----------
+const RING_N=64, RING_R=330;
+const nodes=[];
+const edges=[];
+function mkNode(id,kind,x,y,pinned){
+  const n={id,kind,x,y,vx:0,vy:0,r:10,tr:10,pinned:!!pinned,dragging:false,binT:0};
+  nodes.push(n); return n;
+}
+function mkEdge(a,b,len,kind){
+  const e={a,b,len,kind,flow:0};
+  edges.push(e); return e;
+}
+const N={};
+N.gpu0=mkNode('gpu0','gpu',-95,55);
+N.gpu1=mkNode('gpu1','gpu',95,55);
+N.kv  =mkNode('kv','kv',0,-135);
+N.ec  =mkNode('ec','ecache',0,175);
+N.moe =mkNode('moe','moe',0,-15);
+N.sl0 =mkNode('slot0','slot',-95,-55);
+N.sl1 =mkNode('slot1','slot',95,-55);
+mkEdge(N.kv,N.sl0,110,'flow');
+mkEdge(N.kv,N.sl1,110,'flow');
+mkEdge(N.sl0,N.gpu0,90,'flow');
+mkEdge(N.sl1,N.gpu1,90,'flow');
+mkEdge(N.sl0,N.gpu1,150,'peer');
+mkEdge(N.sl1,N.gpu0,150,'peer');
+mkEdge(N.gpu0,N.moe,95,'flow');
+mkEdge(N.gpu1,N.moe,95,'flow');
+mkEdge(N.moe,N.ec,170,'pcie');
+const ringNodes=[];
+for(let i=0;i<RING_N;i++){
+  const a=i/RING_N*Math.PI*2-Math.PI/2;
+  const n=mkNode('ring'+i,'ring',Math.cos(a)*RING_R,Math.sin(a)*RING_R,true);
+  ringNodes.push(n);
+}
+for(let i=0;i<RING_N;i++) mkEdge(ringNodes[i],ringNodes[(i+1)%RING_N],2*RING_R*Math.sin(Math.PI/RING_N),'ring');
+// routing spokes are drawn live in drawGraph (draw-only, not physics edges)
+const convNodes=[];
+function syncConvNodes(){
+  const active=g(M,'live','slots','active')||0;
+  while(convNodes.length<active){
+    const i=convNodes.length;
+    const sl=i===0?N.sl0:N.sl1;
+    const n=mkNode('conv'+i+'_'+Date.now(),'conv',sl.x+(Math.random()-0.5)*60,sl.y-70);
+    convNodes.push(n);
+    mkEdge(n,sl,70,'conv');
+  }
+  while(convNodes.length>active){
+    const n=convNodes.pop();
+    const idx=nodes.indexOf(n); if(idx>=0) nodes.splice(idx,1);
+    for(let i=edges.length-1;i>=0;i--) if(edges[i].a===n||edges[i].b===n) edges.splice(i,1);
+  }
+}
+
+// ---------- physics ----------
+let physicsOn=true, labelsOn=true;
+const REP=52000, SPRING=0.018, CENTER=0.00045, DAMP=0.86;
+function physStep(k){
+  const free=nodes.filter(n=>!n.pinned&&!n.dragging);
+  for(let i=0;i<free.length;i++){
+    const a=free[i];
+    for(let j=i+1;j<free.length;j++){
+      const b=free[j];
+      let dx=a.x-b.x, dy=a.y-b.y;
+      let d2=dx*dx+dy*dy;
+      if(d2<4){ dx=Math.random()-0.5; dy=Math.random()-0.5; d2=4; }
+      const d=Math.sqrt(d2);
+      const f=REP/(d2*k+40);
+      a.vx+=f*dx/d*k; a.vy+=f*dy/d*k;
+      b.vx-=f*dx/d*k; b.vy-=f*dy/d*k;
+    }
+  }
+  for(const e of edges){
+    if(e.kind==='ring'||e.kind==='ringlink') continue;
+    const a=e.a,b=e.b;
+    let dx=b.x-a.x, dy=b.y-a.y;
+    const d=Math.sqrt(dx*dx+dy*dy)||1;
+    const f=SPRING*(d-e.len);
+    const fx=f*dx/d, fy=f*dy/d;
+    if(!a.pinned&&!a.dragging){ a.vx+=fx*k; a.vy+=fy*k; }
+    if(!b.pinned&&!b.dragging){ b.vx-=fx*k; b.vy-=fy*k; }
+  }
+  for(const n of nodes){
+    if(n.pinned||n.dragging){ n.vx=0; n.vy=0; continue; }
+    n.vx+=(0-n.x)*CENTER*k; n.vy+=(0-n.y)*CENTER*k;
+    const dm=Math.pow(DAMP,k);
+    n.vx*=dm; n.vy*=dm;
+    n.x+=n.vx*k; n.y+=n.vy*k;
+  }
+}
+function stabilize(){ for(let i=0;i<300;i++) physStep(1); }
+
+// ---------- camera / interaction ----------
+const cam={x:0,y:0,z:1};
+let gcv,gctx;
+function w2s(x,y){ return [(x-cam.x)*cam.z+gcv.clientWidth/2,(y-cam.y)*cam.z+gcv.clientHeight/2]; }
+function s2w(x,y){ return [(x-gcv.clientWidth/2)/cam.z+cam.x,(y-gcv.clientHeight/2)/cam.z+cam.y]; }
+function fitView(){
+  const W=gcv.clientWidth, H=gcv.clientHeight;
+  if(W<10||H<10) return;
+  const extent=RING_R+50;
+  cam.z=clamp(Math.min(W,H)/(2*extent),0.2,4);
+  cam.x=0; cam.y=0;
+}
+let dragNode=null, panStart=null;
+function hitNode(mx,my){
+  for(let i=nodes.length-1;i>=0;i--){
+    const n=nodes[i];
+    const [sx,sy]=w2s(n.x,n.y);
+    const dx=mx-sx, dy=my-sy;
+    if(dx*dx+dy*dy<(n.r*cam.z+6)*(n.r*cam.z+6)) return n;
+  }
+  return null;
+}
+function bindGraphInput(){
+  gcv.addEventListener('mousedown',ev=>{
+    const r=gcv.getBoundingClientRect();
+    const mx=ev.clientX-r.left, my=ev.clientY-r.top;
+    const n=hitNode(mx,my);
+    if(n&&!n.pinned){ dragNode=n; n.dragging=true; }
+    else panStart={mx,my,cx:cam.x,cy:cam.y};
+  });
+  window.addEventListener('mousemove',ev=>{
+    const r=gcv.getBoundingClientRect();
+    const mx=ev.clientX-r.left, my=ev.clientY-r.top;
+    if(dragNode){
+      const [wx,wy]=s2w(mx,my);
+      dragNode.x=wx; dragNode.y=wy; dragNode.vx=0; dragNode.vy=0;
+    } else if(panStart){
+      cam.x=panStart.cx-(mx-panStart.mx)/cam.z;
+      cam.y=panStart.cy-(my-panStart.my)/cam.z;
+    }
+  });
+  window.addEventListener('mouseup',()=>{
+    if(dragNode){ dragNode.dragging=false; dragNode=null; }
+    panStart=null;
+  });
+  gcv.addEventListener('wheel',ev=>{
+    ev.preventDefault();
+    const r=gcv.getBoundingClientRect();
+    const mx=ev.clientX-r.left, my=ev.clientY-r.top;
+    const [wx,wy]=s2w(mx,my);
+    cam.z=clamp(cam.z*Math.exp(-ev.deltaY*0.0012),0.25,4);
+    const [nx,ny]=s2w(mx,my);
+    cam.x+=wx-nx; cam.y+=wy-ny;
+  },{passive:false});
+  $('z-in').onclick=()=>{ cam.z=clamp(cam.z*1.25,0.25,4); };
+  $('z-out').onclick=()=>{ cam.z=clamp(cam.z/1.25,0.25,4); };
+  $('z-fit').onclick=()=>{ fitView(); };
+}
+
+// ---------- graph drawing ----------
+function ringColor(t,C){
+  const a=C.ringLo, b=C.ringHi;
+  return 'rgb('+Math.round(a[0]+(b[0]-a[0])*t)+','+Math.round(a[1]+(b[1]-a[1])*t)+','+Math.round(a[2]+(b[2]-a[2])*t)+')';
+}
+let flowPhase=0;
+function nodeTarget(n){
+  if(offline) return 0;
+  switch(n.kind){
+    case 'gpu': { const i=n.id==='gpu0'?0:1; return (g(M,'hardware','gpus',i,'util')||0)/100; }
+    case 'kv': { const u=g(M,'live','kv','used_tokens'),c=g(M,'live','kv','capacity_tokens');
+                 return (u!=null&&c)?u/c:0; }
+    case 'ecache': { const m=g(M,'engine','expert_cache_mib'); return m?clamp(Math.log10(m)/4.2,0,1):0; }
+    case 'slot': { const sl=g(M,'live','slots'); const i=n.id==='slot0'?0:1;
+                   return (sl&&sl.active>i)?1:0.25; }
+    case 'conv': { return clamp((g(M,'live','tok_s')||0)/250,0.05,1); }
+    case 'moe': return 0.5;
+    case 'ring': return 0;
+  }
+  return 0;
+}
+function drawGraph(dt){
+  const dpr=window.devicePixelRatio||1;
+  const W=gcv.clientWidth, H=gcv.clientHeight;
+  if(W<2||H<2) return;
+  if(gcv.width!==Math.round(W*dpr)||gcv.height!==Math.round(H*dpr)){
+    gcv.width=Math.round(W*dpr); gcv.height=Math.round(H*dpr);
+  }
+  gctx.setTransform(dpr,0,0,dpr,0,0);
+  const C=themeCols();
+  gctx.clearRect(0,0,W,H);
+  for(const n of nodes){
+    let tr;
+    switch(n.kind){
+      case 'gpu': tr=26+nodeTarget(n)*12; break;
+      case 'kv': tr=20+nodeTarget(n)*12; break;
+      case 'ecache': tr=16+nodeTarget(n)*9; break;
+      case 'slot': tr=15+nodeTarget(n)*4; break;
+      case 'conv': tr=10+nodeTarget(n)*9; break;
+      case 'moe': tr=13+routeGate*4; break;
+      case 'ring': {
+        const i=+n.id.slice(4);
+        const tt=clamp(ringTarget[i]*routeGate,0,1);
+        n.binT+=(tt-n.binT)*clamp(dt*(tt>n.binT?9:2.5),0,1);
+        tr=3.5+n.binT*7; break;
+      }
+      default: tr=10;
+    }
+    n.r+=(tr-n.r)*clamp(dt*6,0,1);
+  }
+  flowPhase=(flowPhase+dt*40)%1000;
+  for(const e of edges){
+    const [ax,ay]=w2s(e.a.x,e.a.y), [bx,by]=w2s(e.b.x,e.b.y);
+    let col=C.edge, wdt=1, dash=null;
+    if(e.kind==='ring'){ col=C.edge; wdt=0.7; }
+    else if(e.kind==='ringlink'){ col=C.dim; wdt=0.8; dash=[2,6]; }
+    else if(e.kind==='pcie'){
+      const ri=(M&&M.requests&&M.requests.length)?M.requests.length-1:0;
+      const ps=g(M,'requests',ri,'pcie_share');
+      const hot=ps!=null&&ps>0.05;
+      col=hot?C.ecache:C.dim; wdt=hot?1.6:1; dash=[3,5];
+    }
+    else if(e.kind==='peer'){ col=C.dim; wdt=0.8; }
+    else {
+      const flow=e.flow||0;
+      if(flow>0.5){ col=C.edgeFlow; wdt=1+clamp(flow/50,0,2.4); dash=[6,6]; }
+      else { col=C.edge; wdt=1; }
+    }
+    gctx.strokeStyle=col; gctx.lineWidth=wdt*clamp(cam.z,0.5,1.6);
+    if(dash){ gctx.setLineDash(dash.map(d=>d*cam.z)); gctx.lineDashOffset=-flowPhase*cam.z; }
+    else { gctx.setLineDash([]); gctx.lineDashOffset=0; }
+    gctx.beginPath(); gctx.moveTo(ax,ay); gctx.lineTo(bx,by); gctx.stroke();
+    if(e.kind==='conv'||e.kind==='flow'){
+      const dx=bx-ax, dy=by-ay, d=Math.sqrt(dx*dx+dy*dy)||1;
+      const ux=dx/d, uy=dy/d;
+      const tr=(e.b.r+4)*cam.z;
+      const tipx=bx-ux*tr, tipy=by-uy*tr;
+      gctx.setLineDash([]);
+      gctx.fillStyle=col;
+      gctx.beginPath();
+      gctx.moveTo(tipx,tipy);
+      gctx.lineTo(tipx-ux*7-uy*3.5,tipy-uy*7+ux*3.5);
+      gctx.lineTo(tipx-ux*7+uy*3.5,tipy-uy*7-ux*3.5);
+      gctx.closePath(); gctx.fill();
+    }
+  }
+  gctx.setLineDash([]);
+  // routing spokes: router -> top expert bins (draw-only, not physics)
+  if(routeGate>0.3&&topBins.length){
+    const [mx,my]=w2s(N.moe.x,N.moe.y);
+    const zc=clamp(cam.z,0.5,1.6);
+    const nowS=performance.now()/1000;
+    for(const tb of topBins){
+      const rn=ringNodes[tb.node];
+      const t=clamp(ringTarget[tb.node],0,1);
+      const [rx,ry]=w2s(rn.x,rn.y);
+      gctx.globalAlpha=0.2+t*0.8;
+      gctx.strokeStyle=ringColor(t,C); gctx.lineWidth=(0.7+t*1.9)*zc;
+      gctx.beginPath(); gctx.moveTo(mx,my); gctx.lineTo(rx,ry); gctx.stroke();
+      const ph=(nowS*0.8+tb.node*0.137)%1;
+      gctx.fillStyle=ringColor(Math.min(1,t+0.3),C);
+      gctx.beginPath();
+      gctx.arc(mx+(rx-mx)*ph,my+(ry-my)*ph,(1+t*1.7)*zc,0,Math.PI*2);
+      gctx.fill();
+    }
+    gctx.globalAlpha=1;
+  }
+  for(const n of nodes){
+    const [sx,sy]=w2s(n.x,n.y);
+    const r=n.r*cam.z;
+    if(sx<-r-60||sx>W+r+60||sy<-r-60||sy>H+r+60) continue;
+    let fill;
+    switch(n.kind){
+      case 'gpu': fill=n.id==='gpu0'?C.gpu0:C.gpu1; break;
+      case 'kv': fill=C.kv; break;
+      case 'ecache': fill=C.ecache; break;
+      case 'slot': fill=C.slot; break;
+      case 'conv': fill=C.conv; break;
+      case 'moe': fill=C.moe; break;
+      case 'ring': fill=ringColor(n.binT,C); break;
+      default: fill=C.dim;
+    }
+    if(n.kind==='slot'&&nodeTarget(n)>0.5){
+      gctx.shadowColor=fill; gctx.shadowBlur=14;
+    }
+    if(n.kind==='moe'&&routeGate>0.5){
+      gctx.shadowColor=C.slot; gctx.shadowBlur=8+routeGate*10;
+    }
+    gctx.fillStyle=fill;
+    gctx.beginPath(); gctx.arc(sx,sy,r,0,Math.PI*2); gctx.fill();
+    gctx.shadowBlur=0;
+    gctx.strokeStyle=C.nodeStroke; gctx.lineWidth=1.2; gctx.stroke();
+    if(n.kind==='gpu'||n.kind==='kv'){
+      const t=nodeTarget(n);
+      gctx.strokeStyle=offline?C.dim:'rgba(255,255,255,.85)';
+      gctx.lineWidth=2.4;
+      gctx.beginPath();
+      gctx.arc(sx,sy,r*0.62,-Math.PI/2,-Math.PI/2+t*Math.PI*2);
+      gctx.stroke();
+    }
+    if(n.kind==='ring'&&routeGate>0.5){
+      const ti=+n.id.slice(4);
+      for(const tb of topBins){ if(tb.node===ti){
+        gctx.strokeStyle=C.slot; gctx.lineWidth=1.4;
+        gctx.beginPath(); gctx.arc(sx,sy,r+2.5,0,Math.PI*2); gctx.stroke();
+        break;
+      } }
+    }
+  }
+  if(labelsOn){
+    gctx.font='10px ui-monospace,monospace';
+    gctx.textAlign='left'; gctx.textBaseline='middle';
+    const last=ring[ring.length-1];
+    if(routeGate>0.5&&cam.z>=0.18){
+      gctx.font='9px ui-monospace,monospace'; gctx.textAlign='center';
+      for(const tb of topBins){
+        const rn=ringNodes[tb.node];
+        const [sx,sy]=w2s(rn.x,rn.y);
+        if(sx<-40||sx>W+40||sy<-40||sy>H+40) continue;
+        gctx.fillStyle=C.slot;
+        gctx.fillText('B'+tb.bin+' ·'+tb.val.toFixed(0),sx,sy-rn.r*cam.z-8);
+      }
+      gctx.textAlign='left'; gctx.font='10px ui-monospace,monospace';
+    }
+    for(const n of nodes){
+      if(n.kind==='ring') continue;
+      const [sx,sy]=w2s(n.x,n.y);
+      const r=n.r*cam.z;
+      if(sx<-80||sx>W+80||sy<-40||sy>H+40) continue;
+      let txt='', val='';
+      switch(n.kind){
+        case 'gpu': { const i=n.id==='gpu0'?0:1; const gp=g(M,'hardware','gpus',i);
+          txt=n.id.toUpperCase();
+          val=offline?'—':((gp&&gp.util!=null?gp.util.toFixed(0):'0')+'%'+(gp?' · '+gp.temp+'°C':''));
+          break; }
+        case 'kv': { const u=g(M,'live','kv','used_tokens'),c=g(M,'live','kv','capacity_tokens');
+          txt='KV POOL';
+          val=offline||u==null?'—':(u>=1000?(u/1000).toFixed(1)+'K':' '+u)+' / '+(c>=1000?(c/1000).toFixed(0)+'K':c)+' tok';
+          break; }
+        case 'ecache': { const m=g(M,'engine','expert_cache_mib');
+          txt='EXPERT CACHE'; val=offline||m==null?'—':(m/1000).toFixed(1)+'K MiB'; break; }
+        case 'slot': { const sl=g(M,'live','slots');
+          txt=n.id.toUpperCase();
+          val=offline||!sl?'—':(sl.active>0?(sl.queue_depth?('ACTIVE · q'+sl.queue_depth):'ACTIVE'):'idle');
+          break; }
+        case 'conv': { const ph=(g(M,'live','phase')||'').toLowerCase();
+          txt='CONV';
+          val=offline?'—':((last?last.tok.toFixed(0):'0')+' tok/s · '+(ph?ph.slice(0,10):'?'));
+          break; }
+        case 'moe': txt='ROUTER'; val=offline?'—':(routeGate>0.5&&topBins.length?('top B'+topBins[0].bin+' · '+topBins[0].val.toFixed(0)+' routed'):'10,240 experts · 576 bins'); break;
+      }
+      gctx.fillStyle=C.ink;
+      gctx.fillText(txt,sx+r+5,sy-6);
+      if(cam.z>=0.5){
+        gctx.fillStyle=C.dim;
+        gctx.fillText(val,sx+r+5,sy+6);
+      }
+    }
+  }
+  drawLadder(W,H,C);
+}
+
+// ---------- spec confidence ladder ----------
+function rungColor(v,C){ return v>=0.55?C.gpu0:(v>=0.35?C.slot:C.low); }
+function drawLadder(W,H,C){
+  if(offline) return;
+  const slots=(Array.isArray(S)&&S.length)?S:[];
+  const light=body.dataset.theme==='light';
+  const PW=170/2, PH=132;
+  const x0=W-PW-44, y0=8;
+  if(x0<4) return;
+  gctx.fillStyle=light?'rgba(247,247,244,.95)':'rgba(18,20,28,.95)';
+  gctx.strokeStyle=C.edge; gctx.lineWidth=1;
+  gctx.beginPath();
+  if(gctx.roundRect) gctx.roundRect(x0,y0,PW,PH,5); else gctx.rect(x0,y0,PW,PH);
+  gctx.fill(); gctx.stroke();
+  gctx.textBaseline='alphabetic'; gctx.textAlign='left';
+  gctx.font='8px ui-monospace,monospace';
+  gctx.fillStyle=C.dim;
+  gctx.fillText('SPEC LADDER · draft positions',x0+8,y0+13);
+  if(!slots.length){
+    gctx.fillText('no slot data',x0+8,y0+30);
+    return;
+  }
+  const colW=(PW-16)/2;
+  for(let si=0;si<2&&si<slots.length;si++){
+    const sl=slots[si]||{};
+    const cx=x0+8+si*colW;
+    const active=!!sl.is_processing||((sl.tok_s||0)>0.5)||/decod|prefill|process|generat|think/i.test(String(sl.state||''));
+    const ap=Array.isArray(sl.accept_pos)?sl.accept_pos:[];
+    let depth=0;
+    for(let i=0;i<7;i++){ if((ap[i]||0)>=0.4) depth=i+1; else break; }
+    let avg=0; for(let i=0;i<ap.length;i++) avg+=(ap[i]||0);
+    gctx.font='8px ui-monospace,monospace';
+    gctx.fillStyle=active?C.slot:C.dim;
+    const hdr=active?(ap.length?('S'+si+' · '+avg.toFixed(1)+' ahead'):'S'+si+' · no drafts'):('S'+si+' · idle');
+    gctx.fillText(hdr,cx,y0+26);
+    for(let i=0;i<7;i++){
+      const ry=y0+32+i*12;
+      const v=ap[i]||0;
+      gctx.font='7px ui-monospace,monospace';
+      gctx.fillStyle=C.dim;
+      gctx.fillText(String(i),cx,ry+7);
+      const bx=cx+8, bw=colW-36;
+      gctx.fillStyle=light?'#e4e4dc':'#14161f';
+      gctx.fillRect(bx,ry+1,bw,8);
+      if(v>0){
+        gctx.globalAlpha=active?1:0.45;
+        gctx.fillStyle=rungColor(v,C);
+        gctx.fillRect(bx,ry+1,Math.max(1,bw*clamp(v,0,1)),8);
+        gctx.globalAlpha=1;
+      }
+      gctx.fillStyle=active?C.ink:C.dim;
+      gctx.fillText(v>0?Math.round(v*100)+'%':'—',bx+bw+3,ry+8);
+    }
+    if(depth>0&&active){
+      const dy=y0+32+depth*12-2;
+      gctx.strokeStyle=C.slot; gctx.setLineDash([2,2]); gctx.lineWidth=1;
+      gctx.beginPath(); gctx.moveTo(cx,dy); gctx.lineTo(cx+colW-8,dy); gctx.stroke();
+      gctx.setLineDash([]);
+    }
+  }
+}
+
+// ---------- spectrum ----------
+const NB=64;
+let bins=new Array(NB).fill(0);
+let disp=new Array(NB).fill(0);
+let peak=new Array(NB).fill(0);
+let agc=100;
+let ringTarget=new Array(RING_N).fill(0);
+let topBins=[];          // top routing choices: {bin,val,node}
+let routeGate=0;         // 1 while generating, 0.12 idle (dims the ring)
+function rebin(){
+  const rec=g(M,'experts_map','recent');
+  if(!rec||!rec.length){ bins.fill(0); return; }
+  const per=Math.ceil(rec.length/NB);
+  for(let i=0;i<NB;i++){
+    let mx=0; const s=i*per, e=Math.min(rec.length,s+per);
+    for(let j=s;j<e;j++) if(rec[j]>mx) mx=rec[j];
+    bins[i]=mx;
+  }
+  // ---- routing decisions: per-ring-node chunks of experts_map.routed ----
+  const rt=g(M,'experts_map','routed');
+  if(rt&&rt.length){
+    const rper=Math.ceil(rt.length/RING_N);
+    const chunkMax=new Array(RING_N).fill(0), chunkBin=new Array(RING_N).fill(-1);
+    let gmax=1;
+    for(let i=0;i<RING_N;i++){
+      const s=i*rper, e=Math.min(rt.length,s+rper);
+      for(let j=s;j<e;j++) if(rt[j]>chunkMax[i]){ chunkMax[i]=rt[j]; chunkBin[i]=j; }
+      if(chunkMax[i]>gmax) gmax=chunkMax[i];
+    }
+    for(let i=0;i<RING_N;i++) ringTarget[i]=chunkMax[i]/gmax;
+    const order=[]; for(let i=0;i<RING_N;i++) order.push(i);
+    order.sort((a,b)=>chunkMax[b]-chunkMax[a]);
+    topBins=order.slice(0,8).map(i=>({bin:chunkBin[i],val:chunkMax[i],node:i}));
+    const st=g(M,'live','state')||'';
+    const ph=(g(M,'live','phase')||'').toLowerCase();
+    routeGate=(st==='generating'||ph==='decode'||ph==='thinking'||ph==='prefill')?1:0.12;
+  }else{
+    ringTarget.fill(0); topBins=[]; routeGate=0;
+  }
+}
+const specCv=$('spectrum'), wfCv=$('waterfall');
+const specG=specCv.getContext('2d'), wfG=wfCv.getContext('2d');
+function fitCanvas(cv){
+  const dpr=window.devicePixelRatio||1;
+  const r=cv.getBoundingClientRect();
+  const w=Math.max(1,Math.round(r.width*dpr)), h=Math.max(1,Math.round(r.height*dpr));
+  if(cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
+  return dpr;
+}
+function lut(stops){
+  const out=[];
+  for(let i=0;i<256;i++){
+    const t=i/255*(stops.length-1);
+    const a=stops[Math.floor(t)], b=stops[Math.min(stops.length-1,Math.floor(t)+1)];
+    const f=t-Math.floor(t);
+    out.push('rgb('+Math.round(a[0]+(b[0]-a[0])*f)+','+
+                   Math.round(a[1]+(b[1]-a[1])*f)+','+
+                   Math.round(a[2]+(b[2]-a[2])*f)+')');
+  }
+  return out;
+}
+const HEAT=lut([[10,11,16],[60,36,12],[242,177,52],[255,122,61]]);
+const GREEN=lut([[10,11,16],[20,60,32],[90,212,105]]);
+const BLUE=lut([[10,11,16],[18,48,72],[63,167,255]]);
+function drawSpectrum(dt){
+  const dpr=fitCanvas(specCv);
+  const W=specCv.width/dpr, H=specCv.height/dpr;
+  specG.setTransform(dpr,0,0,dpr,0,0);
+  specG.clearRect(0,0,W,H);
+  specG.strokeStyle='rgba(128,128,128,.15)';
+  specG.lineWidth=1;
+  for(let i=1;i<4;i++){
+    const y=H*i/4;
+    specG.beginPath(); specG.moveTo(0,y); specG.lineTo(W,y); specG.stroke();
+  }
+  const atk=1-Math.pow(1-0.34,dt*60), rel=1-Math.pow(1-0.075,dt*60);
+  let tmax=1;
+  for(let i=0;i<NB;i++){ if(bins[i]>tmax) tmax=bins[i]; }
+  agc=Math.max(agc*Math.pow(0.995,dt*60), tmax, 60);
+  const bw=W/NB, gap=Math.max(1,bw*0.22);
+  specG.shadowColor='rgba(242,177,52,.55)'; specG.shadowBlur=8;
+  for(let i=0;i<NB;i++){
+    const t=bins[i]/agc;
+    disp[i]+=(t-disp[i])*(t>disp[i]?atk:rel);
+    peak[i]=Math.max(peak[i]-0.055*dt, disp[i]);
+    const h=disp[i]*H;
+    const x=i*bw+gap/2, w=bw-gap;
+    const grad=specG.createLinearGradient(0,H,0,H-h);
+    grad.addColorStop(0,'#6b3d10'); grad.addColorStop(0.55,'#f2b134'); grad.addColorStop(1,'#ff7a3d');
+    specG.fillStyle=grad;
+    specG.fillRect(x,H-h,w,h);
+    const py=H-peak[i]*H;
+    specG.fillStyle='rgba(255,233,176,.85)';
+    specG.fillRect(x,py-2,w,2);
+  }
+  specG.shadowBlur=0;
+}
+const PHASE_COL={thinking:'#27496b',prefill:'#2e7d3a',decode:'#f2b134',tool:'#7a5aa6'};
+function phaseColor(s){
+  if(s.state!=='generating') return null;
+  const p=(s.phase||'').toLowerCase();
+  if(p.indexOf('prefill')>=0) return PHASE_COL.prefill;
+  if(p.indexOf('tool')>=0) return PHASE_COL.tool;
+  if(p.indexOf('think')>=0) return PHASE_COL.thinking;
+  return PHASE_COL.decode;
+}
+function drawWaterfall(){
+  const dpr=fitCanvas(wfCv);
+  const W=wfCv.width/dpr, H=wfCv.height/dpr;
+  wfG.setTransform(dpr,0,0,dpr,0,0);
+  wfG.clearRect(0,0,W,H);
+  const light=body.dataset.theme==='light';
+  const rowBg=light?'#ecece4':'#0c0e14';
+  const gapY=6, labelW=52;
+  const plotW=W-labelW-46;
+  const bodyH=H-gapY*3-14;
+  const hTok=bodyH*0.52, hGpu=bodyH*0.20;
+  const yTok=2, yG0=2+hTok+gapY, yG1=yG0+hGpu+gapY, yPh=yG1+hGpu+gapY, hPh=12;
+  const n=ring.length;
+  const cw=plotW/SAMPLES;
+  wfG.font='9px ui-monospace,monospace';
+  const rowLabel=(y,h,txt,col)=>{
+    wfG.fillStyle=col; wfG.textAlign='left'; wfG.textBaseline='middle';
+    wfG.fillText(txt,4,y+h/2);
+  };
+  rowLabel(yTok,hTok,'TOK/S','#f2b134');
+  rowLabel(yG0,hGpu,'GPU 0','#5ad469');
+  rowLabel(yG1,hGpu,'GPU 1','#3fa7ff');
+  rowLabel(yPh,hPh,'PHASE','#b06aff');
+  wfG.strokeStyle='rgba(128,128,128,.15)';
+  for(let s=60;s<SAMPLES;s+=60){
+    const x=labelW+s*cw;
+    wfG.beginPath(); wfG.moveTo(x,0); wfG.lineTo(x,H-14); wfG.stroke();
+  }
+  const drawRow=(y,h,key,scale,lutArr,sqrt)=>{
+    wfG.fillStyle=rowBg;
+    wfG.fillRect(labelW,y,plotW,h);
+    for(let i=0;i<n;i++){
+      const smp=ring[i];
+      let v=clamp((smp[key]||0)/scale,0,1);
+      if(sqrt) v=Math.sqrt(v);
+      wfG.fillStyle=lutArr[Math.round(v*255)];
+      const x=labelW+i*cw;
+      const hh=Math.max(1,v*h);
+      wfG.fillRect(x,y+h-hh,Math.ceil(cw),hh);
+    }
+  };
+  drawRow(yTok,hTok,'tok',250,HEAT,true);
+  drawRow(yG0,hGpu,'g0',100,GREEN,false);
+  drawRow(yG1,hGpu,'g1',100,BLUE,false);
+  wfG.fillStyle=rowBg;
+  wfG.fillRect(labelW,yPh,plotW,hPh);
+  const phIdle=light?'#dcdcd4':'#161923';
+  for(let i=0;i<n;i++){
+    wfG.fillStyle=phaseColor(ring[i])||phIdle;
+    wfG.fillRect(labelW+i*cw,yPh,Math.ceil(cw),hPh);
+  }
+  wfG.textAlign='left'; wfG.textBaseline='middle';
+  const last=ring[n-1];
+  if(last){
+    wfG.fillStyle='#f2b134'; wfG.fillText((last.tok||0).toFixed(0),labelW+plotW+6,yTok+hTok/2);
+    wfG.fillStyle='#5ad469'; wfG.fillText((last.g0||0).toFixed(0)+'%',labelW+plotW+6,yG0+hGpu/2);
+    wfG.fillStyle='#3fa7ff'; wfG.fillText((last.g1||0).toFixed(0)+'%',labelW+plotW+6,yG1+hGpu/2);
+  }
+  wfG.fillStyle=light?'#8a8a80':'#5c6373'; wfG.textAlign='left';
+  wfG.fillText('60 s window · 4 Hz · dark bands in TOK/S while PHASE is lit = pipeline stalls',labelW,H-4);
+}
+
+// ---------- LED strips ----------
+const SEG=30;
+const strips=[
+  {id:'tok', get:()=>g(M,'live','tok_s')||0, scale:250, fmt:v=>v.toFixed(0)},
+  {id:'g0',  get:()=>g(M,'hardware','gpus',0,'util')||0, scale:100, fmt:v=>v.toFixed(0)+'%'},
+  {id:'g1',  get:()=>g(M,'hardware','gpus',1,'util')||0, scale:100, fmt:v=>v.toFixed(0)+'%'},
+  {id:'kv',  get:()=>{const u=g(M,'live','kv','used_tokens'),c=g(M,'live','kv','capacity_tokens');
+                      return (u!=null&&c)?100*u/c:0;}, scale:100, fmt:v=>v.toFixed(1)+'%'},
+];
+for(const s of strips){
+  s.disp=0; s.peak=0; s.lamp=false;
+  const host=$('leds-'+s.id);
+  s.segs=[];
+  for(let i=0;i<SEG;i++){
+    const el=document.createElement('i');
+    const f=i/SEG;
+    el.className=f<0.7?'z1':(f<0.9?'z2':'z3');
+    host.appendChild(el);
+    s.segs.push(el);
+  }
+}
+function updateStrips(dt){
+  const atk=1-Math.pow(1-0.30,dt*60), rel=1-Math.pow(1-0.06,dt*60);
+  for(const s of strips){
+    const t=offline?0:clamp(s.get()/s.scale,0,1);
+    s.disp+=(t-s.disp)*(t>s.disp?atk:rel);
+    s.peak=Math.max(s.peak-0.04*dt,s.disp);
+    const lit=Math.round(s.disp*SEG);
+    for(let i=0;i<SEG;i++) s.segs[i].classList.toggle('on',i<lit);
+    if(s.peak>0.88) s.lamp=true;
+    else if(s.peak<0.80) s.lamp=false;
+    $('lamp-'+s.id).classList.toggle('lit',s.lamp);
+    $('stv-'+s.id).textContent=offline?'—':s.fmt(s.disp*s.scale);
+  }
+}
+
+// ---------- text ----------
+let textT=0;
+function fmtUptime(s){
+  s=Math.floor(s);
+  const h=Math.floor(s/3600),m=Math.floor(s%3600/60),sec=s%60;
+  return (h?h+'h':'')+((h||m)?m+'m':'')+sec+'s';
+}
+function updateText(){
+  $('offline').style.display=offline?'block':'none';
+  const badge=$('badge');
+  const st=g(M,'live','state')||'—';
+  let ph=g(M,'live','phase')||'';
+  if(ph.length>26) ph=ph.slice(0,26)+'…';
+  badge.textContent=(st+(ph?'/'+ph:'')).toUpperCase();
+  const active=st==='generating'||st==='decode'||ph==='decode'||ph==='thinking';
+  const prefill=ph==='prefill'||st==='prefill';
+  badge.className=active?'decode':(prefill?'prefill':'');
+  const hs=g(M,'hardware_static');
+  if(hs) $('subtitle').textContent=
+    'live inference topology · '+(g(M,'engine','model')||'?')+' '+(g(M,'engine','quant')||'')+
+    ' · '+(hs.gpus?hs.gpus.length:'?')+'× '+(hs.gpus&&hs.gpus[0]?hs.gpus[0].name.replace('NVIDIA GeForce ',''):'GPU');
+  $('uptime').textContent=g(M,'started')?('up '+fmtUptime(Date.now()/1000-g(M,'started'))):'';
+  const g0=g(M,'hardware','gpus',0), g1=g(M,'hardware','gpus',1);
+  if(g0) $('subs-g0').textContent=g0.temp+'°C · '+g0.power.toFixed(0)+'W · '+g0.sm_clock+'MHz';
+  if(g1) $('subs-g1').textContent=g1.temp+'°C · '+g1.power.toFixed(0)+'W · '+g1.sm_clock+'MHz';
+  const ku=g(M,'live','kv','used_tokens'), kc=g(M,'live','kv','capacity_tokens');
+  if(ku!=null&&kc) $('subs-kv').textContent=ku.toLocaleString()+' / '+kc.toLocaleString()+' tok';
+  const lt=g(M,'live','tok_s');
+  $('subs-tok').textContent=lt?'decoding':'idle · pool elastic, slots shared';
+  const tot=(M&&M.totals)||{};
+  const sl=g(M,'live','slots');
+  $('st-slots').textContent=sl?(sl.active+'/'+sl.total+' active'):'—';
+  $('st-req').textContent=tot.requests!=null?tot.requests.toLocaleString():'—';
+  $('st-reuse').textContent=(tot.prompt&&tot.reused!=null)?(100*tot.reused/tot.prompt).toFixed(1)+'%':'—';
+  const reqs=g(M,'requests')||[];
+  const last=reqs[reqs.length-1];
+  if(last){
+    $('st-dec').textContent=last.decode_tok_s?last.decode_tok_s.toFixed(1)+' tok/s':'—';
+    $('st-ttft').textContent=last.ttft_s!=null?last.ttft_s.toFixed(2)+' s':'—';
+    $('st-spec').textContent=last.drafts_offered?
+      (100*last.drafts_accepted/last.drafts_offered).toFixed(0)+'% ('+last.drafts_accepted+'/'+last.drafts_offered+')':'—';
+  }
+  $('st-best').textContent=g(M,'best','decode','tok_s')?g(M,'best','decode','tok_s').toFixed(1)+' tok/s':'—';
+  $('st-pref').textContent=g(M,'best','prefill','tok_s')?g(M,'best','prefill','tok_s').toFixed(0)+' tok/s':'—';
+  $('st-vram').textContent=(g(M,'engine','vram_free_mib')!=null)?(g(M,'engine','vram_free_mib')+' MiB'):'—';
+  $('st-ecache').textContent=(g(M,'engine','expert_cache_mib')!=null)?(g(M,'engine','expert_cache_mib').toLocaleString()+' MiB'):'—';
+  $('st-gap').textContent=(g(M,'gaps','gap_max_ms')!=null)?(g(M,'gaps','gap_max_ms').toFixed(1)+' ms'):'—';
+  $('st-busy').textContent=(g(M,'gaps','decode_busy_s')!=null)?fmtUptime(g(M,'gaps','decode_busy_s')):'—';
+  $('st-cpu').textContent=(g(M,'hardware','cpu')!=null)?g(M,'hardware','cpu').toFixed(0)+'%':'—';
+  const ru=g(M,'hardware','ram_used'), rt=g(M,'hardware','ram_total');
+  $('st-ram').textContent=(ru!=null&&rt)?((ru/2**30).toFixed(1)+' / '+(rt/2**30).toFixed(0)+' GiB'):'—';
+}
+
+// ---------- edge flow values ----------
+function updateFlows(){
+  const active=g(M,'live','slots','active')||0;
+  const tok=offline?0:(g(M,'live','tok_s')||0);
+  for(const e of edges){
+    if(e.kind==='conv'){ e.flow=active>0?tok:0; }
+    else if(e.kind==='flow'){
+      if(e.a.kind==='kv') e.flow=active>0?tok*0.5:0;
+      else e.flow=active>0?tok:0;
+    }
+  }
+}
+
+// ---------- toolbar ----------
+$('p-physics').onclick=()=>{ physicsOn=!physicsOn; $('p-physics').classList.toggle('on',physicsOn); };
+$('p-stabilize').onclick=()=>{ stabilize(); };
+$('p-labels').onclick=()=>{ labelsOn=!labelsOn; $('p-labels').classList.toggle('on',labelsOn); };
+$('p-stats').onclick=()=>{
+  const on=body.dataset.stats!=='off';
+  body.dataset.stats=on?'off':'on';
+  $('p-stats').classList.toggle('on',!on);
+  fitView();
+};
+$('p-light').onclick=()=>{
+  const light=body.dataset.theme!=='light';
+  body.dataset.theme=light?'light':'dark';
+  $('p-light').classList.toggle('on',light);
+};
+
+// ---------- main loop ----------
+gcv=$('graphcv'); gctx=gcv.getContext('2d');
+bindGraphInput();
+let lastT=performance.now(), lastRaf=performance.now();
+function step(now){
+  const dt=clamp((now-lastT)/1000,0.001,0.5); lastT=now;
+  if(M&&performance.now()-lastFetch<150){ rebin(); updateFlows(); }
+  if(physicsOn) physStep(clamp(dt*60,0,3));
+  drawGraph(dt);
+  updateStrips(dt);
+  drawSpectrum(dt);
+  drawWaterfall();
+  textT+=dt;
+  if(textT>0.25){ textT=0; updateText(); }
+}
+function frame(now){ lastRaf=now; step(now); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+setInterval(()=>{ const now=performance.now(); if(now-lastRaf>400) step(now); },100);
+window.addEventListener('resize',()=>{ fitView(); fitCanvas(specCv); fitCanvas(wfCv); });
+stabilize();
+fitView();
+</script>
+</body>
+</html>
