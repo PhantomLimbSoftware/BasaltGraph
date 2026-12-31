@@ -235,6 +235,8 @@ const g=(o,...p)=>{let v=o;for(const k of p){if(v==null)return undefined;v=v[k];
 const body=document.body;
 
 let M=null, S=null, offline=false, lastFetch=0;
+// ambient idle liveliness — decorative motion only; reads real state, fakes no telemetry
+let lastOkT=0, lastBeatT=0, kvBeat=0, ringSpin=0;
 
 // ---------- fetch ----------
 const SAMPLES=240;
@@ -251,6 +253,7 @@ async function poll(){
   }catch(e){}
   if(!ok) offline=true;
   lastFetch=performance.now();
+  if(ok) lastOkT=performance.now();
   if(ok){
     ring.push({
       tok: g(M,'live','tok_s')||0,
@@ -614,6 +617,12 @@ function drawGraph(dt){
       gctx.arc(sx,sy,r*0.62,-Math.PI/2,-Math.PI/2+t*Math.PI*2);
       gctx.stroke();
     }
+    if(n.kind==='kv'&&kvBeat>0.01){
+      gctx.globalAlpha=0.55*kvBeat*kvBeat;
+      gctx.strokeStyle=C.kv; gctx.lineWidth=2;
+      gctx.beginPath(); gctx.arc(sx,sy,r+4+(1-kvBeat)*16,0,Math.PI*2); gctx.stroke();
+      gctx.globalAlpha=1;
+    }
     if(n.kind==='ring'&&routeGate>0.5){
       const ti=+n.id.slice(4);
       for(const tb of topBins){ if(tb.node===ti){
@@ -902,6 +911,19 @@ function drawWaterfall(){
     wfG.fillStyle='#5ad469'; wfG.fillText((last.g0||0).toFixed(0)+'%',labelW+plotW+6,yG0+hGpu/2);
     wfG.fillStyle='#3fa7ff'; wfG.fillText((last.g1||0).toFixed(0)+'%',labelW+plotW+6,yG1+hGpu/2);
   }
+  if(n>0){
+    const lastS=ring[n-1];
+    if((lastS.tok||0)<0.5&&(lastS.g0||0)<2&&(lastS.g1||0)<2){
+      const t=(performance.now()/1000*0.10)%1;
+      const sx=labelW+t*plotW;
+      const grad=wfG.createLinearGradient(sx-46,0,sx,0);
+      grad.addColorStop(0,'rgba(0,0,0,0)');
+      grad.addColorStop(1,light?'rgba(70,80,100,.10)':'rgba(130,150,190,.12)');
+      wfG.fillStyle=grad; wfG.fillRect(sx-46,2,46,yPh+hPh-2);
+      wfG.fillStyle=light?'rgba(70,80,100,.18)':'rgba(150,170,210,.20)';
+      wfG.fillRect(sx,2,1.5,yPh+hPh-2);
+    }
+  }
   wfG.fillStyle=light?'#8a8a80':'#5c6373'; wfG.textAlign='left';
   wfG.fillText('60 s window · 4 Hz · dark bands in TOK/S while PHASE is lit = pipeline stalls',labelW,H-4);
 }
@@ -1038,6 +1060,14 @@ let lastT=performance.now(), lastRaf=performance.now();
 function step(now){
   const dt=clamp((now-lastT)/1000,0.001,0.5); lastT=now;
   if(M&&performance.now()-lastFetch<150){ rebin(); updateFlows(); }
+  // ambient: slow expert-ring orbit + 1 Hz KV heartbeat while the server answers
+  ringSpin+=dt*0.06;
+  for(let i=0;i<RING_N;i++){
+    const a=i/RING_N*Math.PI*2-Math.PI/2+ringSpin, rn=ringNodes[i];
+    rn.x=Math.cos(a)*RING_R; rn.y=Math.sin(a)*RING_R;
+  }
+  if(!offline&&now-lastOkT<2500&&now-lastBeatT>1000){ lastBeatT=now; kvBeat=1; }
+  kvBeat=Math.max(0,kvBeat-dt*1.8);
   if(physicsOn) physStep(clamp(dt*60,0,3));
   drawGraph(dt);
   updateStrips(dt);
