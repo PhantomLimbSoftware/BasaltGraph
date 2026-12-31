@@ -137,6 +137,7 @@
   <button class="pill on" id="p-labels">LABELS</button>
   <button class="pill on" id="p-stats">STATS</button>
   <button class="pill" id="p-light">LIGHT</button>
+  <button class="pill" id="p-fullscreen">FULLSCREEN</button>
   <span id="legend">ROUTER spokes = live expert-routing choices · drag nodes, wheel to zoom</span>
 </div>
 
@@ -1022,6 +1023,13 @@ $('p-light').onclick=()=>{
   body.dataset.theme=light?'light':'dark';
   $('p-light').classList.toggle('on',light);
 };
+$('p-fullscreen').onclick=()=>{
+  if(document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen();
+};
+document.addEventListener('fullscreenchange',()=>{
+  $('p-fullscreen').classList.toggle('on',!!document.fullscreenElement);
+});
 
 // ---------- main loop ----------
 gcv=$('graphcv'); gctx=gcv.getContext('2d');
