@@ -48,6 +48,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
-    srv = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
+    srv = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
     print('Basalt EQ on http://localhost:%d/' % PORT)
     srv.serve_forever()
